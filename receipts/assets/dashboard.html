@@ -6,15 +6,15 @@
 <title>Session receipts</title>
 <style>
 :root{
-  --bg:#f4f3ef; --surface:#fcfcfb; --paper:#fffefa; --line:#e3e1da; --line-strong:#cfccc2;
+  --bg:#f4f3ef; --surface:#fcfcfb; --paper:#fffefa; --line:#e3e1da; --line-strong:#cfccc2; --edge:#e3e1da;
   --ink:#0b0b0b; --ink-2:#52514e; --ink-3:#7a7873; --accent:#2a78d6; --accent-soft:#e6f0fb;
   --good:#0ca30c; --warning:#fab219; --serious:#ec835a; --critical:#d03b3b;
   --mono:ui-monospace,"SF Mono",Menlo,monospace; --sans:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif;
   --radius:10px; color-scheme:light;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
-  --bg:#121211; --surface:#1a1a19; --paper:#20201e; --line:#2c2c2a; --line-strong:#3a3a37;
-  --ink:#f0efec; --ink-2:#c3c2b7; --ink-3:#8f8e86; --accent:#3987e5; --accent-soft:#1d2a3b; color-scheme:dark;
+  --bg:#121211; --surface:#1a1a19; --paper:#20201e; --line:#2c2c2a; --line-strong:#3a3a37; --edge:#4a6a94;
+  --ink:#f0efec; --ink-2:#c3c2b7; --ink-3:#b8b7ad; --accent:#3987e5; --accent-soft:#1d2a3b; color-scheme:dark;
 }}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans);-webkit-font-smoothing:antialiased}
@@ -33,11 +33,11 @@ h1 span{font-family:var(--mono);font-size:12px;font-weight:500;color:var(--ink-3
 .search input{width:100%;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 14px;outline:none}
 .search input:focus{border-color:var(--accent)}
 .tiles{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:14px 0}
-.tile{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px}
+.tile{background:var(--surface);border:1px solid var(--edge);border-radius:var(--radius);padding:12px 14px}
 .tile .k{font-size:12px;color:var(--ink-3)}
 .tile .v{font-size:24px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-top:2px}
 .tile .x{font-size:11.5px;color:var(--ink-3);margin-top:2px}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:12px;min-width:0}
+.card{background:var(--surface);border:1px solid var(--edge);border-radius:var(--radius);padding:16px;margin-bottom:12px;min-width:0}
 .card h2{font-size:14px;margin:0 0 2px;font-weight:650}
 .card .hint{font-size:12px;color:var(--ink-3);margin:0 0 12px}
 .cardhead{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
@@ -57,6 +57,7 @@ th{text-align:left;font-weight:500;color:var(--ink-3);font-size:12px;padding:6px
 td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 tr.click{cursor:pointer} tr.click:hover td{background:var(--accent-soft)}
+tr.picked td{background:var(--accent-soft)} tr.picked td:first-child{box-shadow:inset 4px 0 0 var(--accent)}
 .mono{font-family:var(--mono);font-size:12px}
 .muted{color:var(--ink-3)}
 .badge{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;padding:1px 8px 1px 6px;border-radius:999px;border:1px solid var(--line-strong);color:var(--ink-2);white-space:nowrap;margin:1px 3px 1px 0}
@@ -67,7 +68,7 @@ tr.click{cursor:pointer} tr.click:hover td{background:var(--accent-soft)}
 .badge.tool{border-color:transparent;background:var(--bg);font-family:var(--mono);font-size:11px}
 .feed{list-style:none;margin:0;padding:0;max-height:360px;overflow:auto}
 .feed li{padding:8px 4px;border-bottom:1px solid var(--line);cursor:pointer;display:grid;grid-template-columns:92px 1fr;gap:8px}
-.feed li:hover{background:var(--accent-soft)}
+.feed li:hover{box-shadow:inset 0 0 0 1px var(--accent)}
 .feed .when{font-family:var(--mono);font-size:11.5px;color:var(--ink-3);padding-top:2px}
 .feed .what{min-width:0}
 .feed .proj{font-weight:600;font-size:13px}
@@ -83,11 +84,14 @@ tr.click{cursor:pointer} tr.click:hover td{background:var(--accent-soft)}
 .srow .meta{display:flex;gap:12px;font-size:12px;color:var(--ink-3);font-variant-numeric:tabular-nums;white-space:nowrap;justify-content:flex-end}
 .srow.group{background:transparent;border-style:dashed}
 .srow .mid{min-width:0}
+/* the session whose receipt is open, or was opened last */
+.feed li.picked,.srow.picked{background:var(--accent-soft);box-shadow:inset 4px 0 0 var(--accent)}
+.srow.picked{border-color:var(--accent)}
 .more{display:block;margin:10px auto;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 16px;cursor:pointer}
 .empty{color:var(--ink-3);padding:20px 0;text-align:center}
 /* receipt drawer */
 dialog{border:0;padding:0;margin:0 0 0 auto;height:100vh;max-height:100vh;width:min(720px,100vw);max-width:100vw;background:transparent;color:var(--ink)}
-dialog::backdrop{background:rgba(0,0,0,.35)}
+dialog::backdrop{background:rgba(0,0,0,.15)}
 .receipt{background:var(--paper);height:100%;overflow:auto;padding:26px 28px 60px;border-left:1px solid var(--line-strong);font-size:13.5px}
 .receipt .close{position:sticky;top:0;float:right;border:1px solid var(--line);background:var(--paper);border-radius:999px;width:32px;height:32px;cursor:pointer;font-size:16px;line-height:1}
 .receipt h2{font-size:21px;margin:0 0 4px;letter-spacing:-.01em}
@@ -115,6 +119,7 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
 .rec .tag{font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);display:flex;align-items:center;gap:6px}
 .rec .tag i{width:8px;height:8px;border-radius:50%;background:var(--ink-3)}
 .rec.save .tag i{background:var(--accent)} .rec.risk .tag i{background:var(--critical);border-radius:0;clip-path:polygon(50% 0,100% 100%,0 100%);width:10px;height:9px} .rec.fix .tag i{background:var(--warning);transform:rotate(45deg) scale(.85);border-radius:0}
+.rec.picked{background:var(--accent-soft);border-color:var(--accent);box-shadow:inset 4px 0 0 var(--accent)}
 .rec h3{margin:0;font-size:14.5px;line-height:1.35;font-weight:650}
 .rec p{margin:0;color:var(--ink-2);font-size:13px}
 .rec .do{color:var(--ink);font-size:13px}
@@ -189,8 +194,8 @@ details summary{cursor:pointer;color:var(--accent);font-size:12.5px;margin:4px 0
     </div>
   </div>
 
-  <div class="card" style="background:transparent;border:0;padding:0">
-    <h2 style="margin-top:8px">Sessions <span id="idchip"></span></h2>
+  <div class="card" style="background:transparent">
+    <h2 id="sessionshead" style="scroll-margin-top:70px">Sessions <span id="idchip"></span></h2>
     <div id="sessions"></div>
   </div>
 </div>
@@ -264,7 +269,13 @@ function render(){
   const rows = filtered(), whole = filtered(true);
   tiles(rows); recs(whole); rulesPanel(whole); chart(rows); feed(rows); projects(whole);
   const list = S.ids ? rows.filter(s => S.ids.has(s.id)) : rows;
-  $("#idchip").replaceChildren(S.ids ? h("span",{class:"chip"}, `${S.idsLabel} · ${list.length}`, h("button",{"aria-label":"Clear", onclick:()=>{ S.ids=null; render(); }},"×")) : "");
+  // Say what limits the list below, whether a rule, a project click or the search box did it.
+  const chip = (label, clear) => h("span",{class:"chip",style:"margin-right:6px"}, label, h("button",{"aria-label":"Clear", title:"Show all sessions again", onclick:()=>{ clear(); render(); }},"×"));
+  const q = S.q.trim();
+  $("#idchip").replaceChildren(...[
+    S.ids && chip(`${S.idsLabel} · ${list.length}`, () => { S.ids = null; }),
+    q && chip(`Filtered by: ${q} · ${list.length} session${list.length===1?"":"s"}`, () => { S.q = ""; $("#q").value = ""; }),
+  ].filter(Boolean));
   sessions(list);
 }
 
@@ -286,7 +297,9 @@ function tiles(rows){
 
 const pct = x => x >= .1 ? Math.round(x*100)+"%" : x >= .01 ? (x*100).toFixed(1)+"%" : "<1%";
 const label = p => p === "~" ? "Home folder" : p.split("/").pop();
-function showSessions(ids, lbl){ S.ids = new Set(ids); S.idsLabel = lbl; S.shown = 400; render(); $("#sessions").scrollIntoView({behavior:"smooth"}); }
+// Is this the card whose sessions are listed below? Two cards can share a label, so the ids decide.
+const listed = (ids, lbl) => S.ids && S.idsLabel === lbl && [...S.ids].every(id => ids.includes(id));
+function showSessions(ids, lbl){ S.ids = new Set(ids); S.idsLabel = lbl; S.shown = 400; render(); $("#sessionshead").scrollIntoView({behavior:"smooth"}); }
 
 function recs(rows){
   const out = [];
@@ -388,7 +401,7 @@ function recs(rows){
 
   const order = {save:0, risk:1, fix:2, know:3}, TAG = {save:"Save", risk:"Risk", fix:"Fix", know:"Know"};
   out.sort((a,b)=> order[a.type]-order[b.type] || b.impact-a.impact);
-  $("#recs").replaceChildren(...(out.length ? out.slice(0,8).map(r => h("div",{class:"rec "+r.type},
+  $("#recs").replaceChildren(...(out.length ? out.slice(0,8).map(r => h("div",{class:"rec "+r.type+(listed(r.ids, r.lbl)?" picked":"")},
       h("div",{class:"tag"}, h("i",{"aria-hidden":"true"}), TAG[r.type]),
       h("h3",{}, r.title), h("p",{}, r.why), h("p",{class:"do"}, ...r.todo),
       h("div",{class:"ev"}, h("button",{class:"linkbtn", onclick:()=>showSessions(r.ids, r.lbl)}, `Show the ${r.ids.length} session${r.ids.length>1?"s":""}`))))
@@ -486,7 +499,7 @@ function riskBadges(s){
 
 function feed(rows){
   const items = rows.filter(s => s.risk.critical || s.risk.serious).sort((a,b)=> b.start.localeCompare(a.start)).slice(0,120);
-  $("#feed").replaceChildren(...(items.length ? items.map(s => h("li",{onclick:()=>openReceipt(s.id, true), tabindex:0, onkeydown:e=>e.key==="Enter"&&openReceipt(s.id, true)},
+  $("#feed").replaceChildren(...(items.length ? items.map(s => h("li",{"data-s":s.id, onclick:()=>openReceipt(s.id, true), tabindex:0, onkeydown:e=>e.key==="Enter"&&openReceipt(s.id, true)},
       h("div",{class:"when"}, s.day, h("br"), time(s.start)),
       h("div",{class:"what"}, h("div",{class:"proj"}, s.project, " ", h("span",{class:"badge tool"}, toolName(s.tool))),
         h("div",{}, riskBadges(s)), h("div",{class:"muted",style:"font-size:12px"}, s.riskLabels.map(l => explain(l)
@@ -494,6 +507,7 @@ function feed(rows){
           ? h("details",{class:"why", onclick:e=>e.stopPropagation(), onkeydown:e=>e.stopPropagation()}, h("summary",{}, l), h("p",{}, explain(l)))
           : h("div",{}, l))))))
     : [h("li",{class:"empty",style:"display:block;cursor:default"},"Nothing risky in this period.")]));
+  markPicked();
 }
 
 function projects(rows){
@@ -503,12 +517,12 @@ function projects(rows){
   for (const s of rows) m.get(s.project).w = (m.get(s.project).w||0) + s.w;
   const list = [...m.values()].sort((a,b)=>b.w-a.w);
   $("#projects").replaceChildren(h("tr",{}, h("th",{},"Project"), h("th",{class:"n"},"Sessions"), h("th",{class:"n"},"Files"), h("th",{class:"n"},"Tokens"), h("th",{class:"n",title:"Share of usage in this period, weighted by token kind"},"Share")),
-    ...list.map(p => h("tr",{class:"click", onclick:()=>{ S.q=p.name; $("#q").value=p.name; render(); $("#sessions").scrollIntoView({behavior:"smooth"}); }},
+    ...list.map(p => h("tr",{class:"click"+(S.q===p.name?" picked":""), title:"Show only this project's sessions", onclick:()=>{ S.q=p.name; $("#q").value=p.name; render(); $("#sessionshead").scrollIntoView({behavior:"smooth"}); }},
       h("td",{class:"mono"},p.name), h("td",{class:"n"},fmt(p.n)), h("td",{class:"n"},fmt(p.edits)), h("td",{class:"n"},short(p.tokens)), h("td",{class:"n"},pct(p.w/totalW)))));
 }
 
 function srow(s){
-  return h("div",{class:"srow", tabindex:0, onclick:()=>openReceipt(s.id), onkeydown:e=>e.key==="Enter"&&openReceipt(s.id)},
+  return h("div",{class:"srow", "data-s":s.id, tabindex:0, onclick:()=>openReceipt(s.id), onkeydown:e=>e.key==="Enter"&&openReceipt(s.id)},
     h("div",{class:"t"}, time(s.start), s.mins ? h("div",{class:"muted",style:"font-size:11px"}, s.mins+" min") : null),
     h("div",{class:"mid"}, h("div",{}, h("span",{class:"p"},s.project), " ", h("span",{class:"badge tool"},toolName(s.tool)), s.repeat ? h("span",{class:"badge tool"},"scheduled") : null, riskBadges(s), ruleBadges(s)),
       h("div",{class:"a"}, s.title || s.ask || "(no prompt)")),
@@ -547,6 +561,7 @@ function sessions(rows){
   if (!rows.length) out.push(h("div",{class:"empty"},"No sessions match."));
   if (count >= S.shown && days.size) out.push(h("button",{class:"more", onclick:()=>{ S.shown += 60; sessions(rows); }}, "Show more days"));
   $("#sessions").replaceChildren(...out);
+  markPicked();
 }
 
 /* ---------- receipt ---------- */
@@ -554,8 +569,19 @@ const cache = {};
 window.__receipt = (id, data) => { cache[id] = data; if (pendingId === id) drawReceipt(data); };
 let pendingId = null;
 let jumpToRisks = false;
+// Keep the picked session highlighted in both lists, also after a refresh or when the receipt is closed.
+function markPicked(){
+  for (const el of document.querySelectorAll("[data-s]")){
+    const on = el.dataset.s === pendingId;
+    el.classList.toggle("picked", on);
+    if (on) el.setAttribute("aria-current", "true"); else el.removeAttribute("aria-current");
+  }
+  // A folded group of scheduled runs shows that the picked one is inside.
+  for (const g of document.querySelectorAll(".srow.group")) g.classList.toggle("picked", !!g.nextElementSibling.querySelector(".picked"));
+}
 function openReceipt(id, risks){
   pendingId = id;
+  markPicked();
   jumpToRisks = !!risks; // opened from the Risky moments card: show that section first
   const dlg = $("#dlg");
   $("#receipt").replaceChildren(h("p",{class:"muted"},"Loading…"));
