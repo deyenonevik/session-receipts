@@ -108,6 +108,11 @@ class ClaudeCodePrompts(unittest.TestCase):
         self.assertFalse(self.read(ask, summary).continued)
         self.assertTrue(dashboard._repeat_key(self.read(ask)))
 
+    def test_a_chat_the_user_answered_is_not_a_scheduled_run(self):
+        ask = {"message": {"content": "Read HANDOVER_3.md. Do not start until I say go."}}
+        self.assertTrue(dashboard._repeat_key(self.read(ask)))
+        self.assertEqual(dashboard._repeat_key(self.read(ask, {"message": {"content": "go"}})), "")
+
     def test_opening_message_from_another_session(self):
         rule = rules.parse("- Merge only when I ask `command: gh pr merge unless asked: merge`")
         merge = Action("2026-11-05T11:00:00Z", "command", "Bash", "gh pr merge 3", Ref("s", 9))

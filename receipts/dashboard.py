@@ -203,6 +203,9 @@ def _sig(cmd: str) -> str:
 def _repeat_key(s: Session) -> str:
     if not s.prompts or s.continued or s.prompts[0].kind == "agent":
         return ""
+    # Nobody answers a scheduled run. Chats opened with "Read HANDOVER_3.md" look alike once digits are ignored.
+    if any(p.kind != "agent" for p in s.prompts[1:]):
+        return ""
     # Scheduled prompts differ only in dates and times, so digits are ignored.
     norm = re.sub(r"\d+", "#", s.prompts[0].text[:200])
     h = hashlib.sha1(norm.encode()).hexdigest()[:10]
