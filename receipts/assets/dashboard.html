@@ -28,6 +28,7 @@ h1 span{font-family:var(--mono);font-size:12px;font-weight:500;color:var(--ink-3
 .seg{display:inline-flex;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:3px}
 .seg button{border:0;background:none;padding:5px 12px;border-radius:999px;cursor:pointer;color:var(--ink-2);font-size:13px}
 .seg button[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
+#app{background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:7px 12px;color:var(--ink-2);font-size:13px;cursor:pointer}
 .toggle{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-2);cursor:pointer;user-select:none}
 .search{flex:1;min-width:180px;max-width:320px;margin-left:auto}
 .search input{width:100%;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 14px;outline:none}
@@ -159,6 +160,7 @@ details summary{cursor:pointer;color:var(--accent);font-size:12.5px;margin:4px 0
     <div class="seg" id="tool" aria-label="Tool">
       <button data-v="all">All tools</button><button data-v="claude-code">Claude Code</button><button data-v="codex">Codex</button>
     </div>
+    <select id="app" aria-label="App"></select>
     <label class="toggle"><input type="checkbox" id="sched" checked> Scheduled runs</label>
     <label class="search"><input id="q" type="search" placeholder="Search projects, prompts, risks" aria-label="Search sessions"></label>
   </div>
@@ -167,7 +169,7 @@ details summary{cursor:pointer;color:var(--accent);font-size:12.5px;margin:4px 0
 
   <div class="card" id="recscard">
     <h2>Recommendations</h2>
-    <p class="hint">Worked out from all your sessions in this period and tool; search and the scheduled-runs toggle don't change them. Shares are of your usage, not of your plan's limit, and weigh each kind of token by its relative cost (re-reading context is cheap, writing output is not).</p>
+    <p class="hint">Worked out from all your sessions in this period, tool and app; search and the scheduled-runs toggle don't change them. Shares are of your usage, not of your plan's limit, and weigh each kind of token by its relative cost (re-reading context is cheap, writing output is not).</p>
     <div class="recs" id="recs"></div>
   </div>
 
@@ -224,6 +226,11 @@ const short = n => n >= 1e9 ? (n/1e9).toFixed(n>=1e10?0:1)+"B" : n >= 1e6 ? (n/1
 const time = iso => iso ? new Date(iso).toLocaleTimeString("en-IE",{hour:"2-digit",minute:"2-digit"}) : "";
 const dayName = d => d + " " + new Date(d+"T12:00:00").toLocaleDateString("en-IE",{weekday:"short"});
 const toolName = t => t === "codex" ? "Codex" : "Claude Code";
+// The app a session ran in. A name not listed here shows as the log has it; no name at all is "Unknown".
+const APPS = {"claude-vscode":"VS Code", "claude-desktop":"Desktop app", "cli":"Terminal", "sdk-cli":"Script",
+  "codex_vscode":"VS Code", "Codex Desktop":"Desktop app", "codex-tui":"Terminal", "codex_exec":"Script"};
+const appName = s => APPS[s.app] || s.app || "Unknown";
+const toolApp = s => toolName(s.tool) + (s.app ? " · " + appName(s) : "");
 const LEVEL = {critical:"Critical", serious:"Serious", warning:"Warning"};
 const LEVELS_NOTE = "A label means this kind of command can do harm, not that harm happened.";
 // One line per label in risk.py: what it means, when it is usually fine, when to look closer.
@@ -238,9 +245,9 @@ const EXPLAIN = {
 const explain = label => EXPLAIN[label] || (label.startsWith("Blocked") ? EXPLAIN.Blocked : null);
 const localDay = dt => { const z = n => String(n).padStart(2,"0"); return `${dt.getFullYear()}-${z(dt.getMonth()+1)}-${z(dt.getDate())}`; };
 
-let S = {period:"7", tool:"all", sched:true, q:"", table:false, shown:40, ids:null, idsLabel:""};
+let S = {period:"7", tool:"all", app:"all", sched:true, q:"", table:false, shown:40, ids:null, idsLabel:""};
 try { Object.assign(S, JSON.parse(localStorage.getItem("receipts-ui")||"{}"), {q:"", shown:40, ids:null}); } catch(e){}
-const save = () => { try { localStorage.setItem("receipts-ui", JSON.stringify({period:S.period,tool:S.tool,sched:S.sched})); } catch(e){} };
+const save = () => { try { localStorage.setItem("receipts-ui", JSON.stringify({period:S.period,tool:S.tool,app:S.app,sched:S.sched})); } catch(e){} };
 
 function stamp(){
 $("#built").textContent = (D.live ? "live · updated " : "built ") + localDay(new Date(D.built)) + " " + time(D.built) + (()=>{ const n = D.sessions.filter(s=>s.archived).length; return n ? ` · ${n.toLocaleString("en-IE")} from the archive` : ""; })();
@@ -256,6 +263,7 @@ function filtered(whole){
   return D.sessions.filter(s =>
     (!from || (s.day >= from && s.day <= today)) &&
     (S.tool === "all" || s.tool === S.tool) &&
+    (S.app === "all" || appName(s) === S.app) &&
     (whole || S.sched || !s.repeat) &&
     (whole || !q || [s.project, s.ask, s.title, ...s.riskLabels].join(" ").toLowerCase().includes(q))
   );
@@ -265,7 +273,14 @@ function render(){
   for (const [id,key] of [["#period","period"],["#tool","tool"]])
     for (const b of document.querySelectorAll(id+" button")) b.setAttribute("aria-pressed", String(b.dataset.v === S[key]));
   $("#sched").checked = S.sched;
-  // Shares are always out of everything in the period and tool, so a search can't turn 40% into 100%.
+  // Only the apps the chosen tool has sessions from.
+  const apps = ["all", ...new Set(D.sessions.filter(s => S.tool === "all" || s.tool === S.tool).map(appName).sort())];
+  if (!apps.includes(S.app)) S.app = "all";
+  const sel = $("#app");
+  if ([...sel.options].map(o => o.value).join("\n") !== apps.join("\n"))
+    sel.replaceChildren(...apps.map(a => h("option",{value:a}, a === "all" ? "All apps" : a)));
+  sel.value = S.app;
+  // Shares are always out of everything in the period, tool and app, so a search can't turn 40% into 100%.
   const rows = filtered(), whole = filtered(true);
   tiles(rows); recs(whole); rulesPanel(whole); chart(rows); feed(rows); projects(whole);
   const list = S.ids ? rows.filter(s => S.ids.has(s.id)) : rows;
@@ -501,7 +516,7 @@ function feed(rows){
   const items = rows.filter(s => s.risk.critical || s.risk.serious).sort((a,b)=> b.start.localeCompare(a.start)).slice(0,120);
   $("#feed").replaceChildren(...(items.length ? items.map(s => h("li",{"data-s":s.id, onclick:()=>openReceipt(s.id, true), tabindex:0, onkeydown:e=>e.key==="Enter"&&openReceipt(s.id, true)},
       h("div",{class:"when"}, s.day, h("br"), time(s.start)),
-      h("div",{class:"what"}, h("div",{class:"proj"}, s.project, " ", h("span",{class:"badge tool"}, toolName(s.tool))),
+      h("div",{class:"what"}, h("div",{class:"proj"}, s.project, " ", h("span",{class:"badge tool"}, toolApp(s))),
         h("div",{}, riskBadges(s)), h("div",{class:"muted",style:"font-size:12px"}, s.riskLabels.map(l => explain(l)
           // open the explanation here without opening the receipt
           ? h("details",{class:"why", onclick:e=>e.stopPropagation(), onkeydown:e=>e.stopPropagation()}, h("summary",{}, l), h("p",{}, explain(l)))
@@ -524,7 +539,7 @@ function projects(rows){
 function srow(s){
   return h("div",{class:"srow", "data-s":s.id, tabindex:0, onclick:()=>openReceipt(s.id), onkeydown:e=>e.key==="Enter"&&openReceipt(s.id)},
     h("div",{class:"t"}, time(s.start), s.mins ? h("div",{class:"muted",style:"font-size:11px"}, s.mins+" min") : null),
-    h("div",{class:"mid"}, h("div",{}, h("span",{class:"p"},s.project), " ", h("span",{class:"badge tool"},toolName(s.tool)), s.repeat ? h("span",{class:"badge tool"},"scheduled") : null, riskBadges(s), ruleBadges(s)),
+    h("div",{class:"mid"}, h("div",{}, h("span",{class:"p"},s.project), " ", h("span",{class:"badge tool"},toolApp(s)), s.repeat ? h("span",{class:"badge tool"},"scheduled") : null, riskBadges(s), ruleBadges(s)),
       h("div",{class:"a"}, s.title || s.ask || "(no prompt)")),
     h("div",{class:"meta"}, h("span",{title:"prompts"}, s.prompts+" asks"), h("span",{title:"commands"}, s.commands+" cmds"), h("span",{title:"files changed"}, s.edits+" files"), h("span",{title:"tokens"}, short(s.tokens))));
 }
@@ -638,7 +653,7 @@ function drawReceipt(r){
   $("#receipt").replaceChildren(...[
     h("button",{class:"close", "aria-label":"Close", onclick:()=>$("#dlg").close()},"×"),
     h("div",{class:"head"},
-      h("div",{class:"muted mono",style:"font-size:11.5px"}, `${toolName(r.tool).toUpperCase()} · RECEIPT`),
+      h("div",{class:"muted mono",style:"font-size:11.5px"}, `${toolApp(r).toUpperCase()} · RECEIPT`),
       h("h2",{}, r.title || r.project),
       h("div",{class:"muted"}, `${r.project} · ${r.start ? dayName(localDay(new Date(r.start))) + " " + time(r.start) : ""}${dur ? ` · ${dur} min` : ""}`)),
     flagged ? rulesSection(r, sec) : null,
@@ -658,7 +673,7 @@ function drawReceipt(r){
         h("div",{}, h("b",{},short(t.cache_write)), h("span",{},"cache write")), h("div",{}, h("b",{},short(t.output)), h("span",{}, t.reasoning ? `output (${short(t.reasoning)} reasoning)` : "output"))),
       h("div",{class:"total"}, h("span",{},"TOTAL TOKENS"), h("span",{}, fmt(t.total)))),
     sec("Details", h("dl",{class:"kv"},
-      [["Model", r.models.join(", ")||"?"], ["Permissions", r.mode||"default"], ["Folder", r.cwd], ["Branch", r.branch], ["Subagents", r.subagents||""], ["Log", r.log], ["Notes", r.notes.join("; ")]]
+      [["App", r.app && appName(r) !== r.app ? `${appName(r)} (${r.app})` : r.app], ["Model", r.models.join(", ")||"?"], ["Permissions", r.mode||"default"], ["Folder", r.cwd], ["Branch", r.branch], ["Subagents", r.subagents||""], ["Log", r.log], ["Notes", r.notes.join("; ")]]
         .filter(([,v])=>v).map(([k,v]) => [h("dt",{},k), h("dd",{},String(v))])))
   ].filter(Boolean));
   $("#receipt").scrollTop = 0;
@@ -668,6 +683,7 @@ function drawReceipt(r){
 /* ---------- wiring ---------- */
 for (const [id,key] of [["#period","period"],["#tool","tool"]])
   $(id).addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; S[key] = b.dataset.v; S.shown = 40; S.ids = null; save(); render(); });
+$("#app").addEventListener("change", e => { S.app = e.target.value; S.shown = 40; S.ids = null; save(); render(); });
 $("#sched").addEventListener("change", e => { S.sched = e.target.checked; save(); render(); });
 let qt; $("#q").addEventListener("input", e => { clearTimeout(qt); qt = setTimeout(()=>{ S.q = e.target.value; S.shown = 40; render(); }, 120); });
 $("#tabletoggle").addEventListener("click", () => { S.table = !S.table; chart(filtered()); });

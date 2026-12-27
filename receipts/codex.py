@@ -75,6 +75,7 @@ def read_session(path: Path, window: Window) -> Session:
             if kind == "session_meta":
                 if not meta_seen:  # a forked session also carries its parent's session_meta further down
                     s.id = p.get("id") or s.id
+                    s.app = str(p.get("originator") or "")
                     meta_seen = True
                 s.cwd = p.get("cwd") or s.cwd
                 continue

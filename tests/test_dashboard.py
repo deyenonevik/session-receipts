@@ -249,5 +249,24 @@ class Archive(unittest.TestCase):
         self.assertEqual(info["unreadable"], 1)
 
 
+class ArchiveKeepsTheFullerCopy(unittest.TestCase):
+    def entry(self, prompts, start="2026-11-05T10:00:00", end="2026-11-05T12:00:00"):
+        return {"key": "", "summary": {"id": "s1", "day": "2026-11-05", "prompts": prompts, "actions": 5, "start": start, "end": end}, "detail": {}}
+
+    def kept(self, old, new):
+        from receipts import archive
+        with tempfile.TemporaryDirectory() as tmp:
+            stored = {}
+            archive.keep(Path(tmp), stored, old)
+            return archive.keep(Path(tmp), stored, new)["summary"]["prompts"]
+
+    def test_a_cut_log_does_not_replace_a_longer_copy(self):
+        self.assertEqual(self.kept(self.entry(9), self.entry(3, start="2026-11-05T11:00:00")), 9)
+        self.assertEqual(self.kept(self.entry(9), self.entry(3, end="2026-11-05T11:00:00")), 9)
+
+    def test_same_session_read_again_replaces_it(self):
+        self.assertEqual(self.kept(self.entry(9), self.entry(8)), 8)
+
+
 if __name__ == "__main__":
     unittest.main()

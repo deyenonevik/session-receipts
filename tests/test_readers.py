@@ -81,6 +81,15 @@ class ClaudeCodePrompts(unittest.TestCase):
     def texts(self, *contents):
         return [p.text for p in self.read(*({"message": {"content": c}} for c in contents)).prompts]
 
+    def test_app_is_read_and_shown_as_logged(self):
+        ask = {"message": {"content": "hi"}}
+        for app in ("claude-vscode", "something-new"):
+            s = self.read({"entrypoint": app, **ask}, ask)
+            self.assertEqual(s.app, app)
+            entry = dashboard.entry(s)
+            self.assertEqual((entry["summary"]["app"], entry["detail"]["app"]), (app, app))
+        self.assertEqual(self.read(ask).app, "")  # older logs don't say
+
     def test_app_notes_are_dropped_and_the_message_is_kept(self):
         note = "<ide_opened_file>The user opened a.py</ide_opened_file>"
         reminder = "<system-reminder>\nLinked sessions\n</system-reminder>"
@@ -165,13 +174,14 @@ class CodexReader(unittest.TestCase):
         # A forked session's log also carries its parent's session_meta further down.
         src = FIX / "codex" / "2026" / "11" / "05" / "rollout-2026-11-05T10-00-00-cx1.jsonl"
         parent = json.dumps({"timestamp": "2026-11-05T10:00:00.000Z", "type": "session_meta",
-                             "payload": {"id": "parent", "cwd": "/Users/demo/other"}})
+                             "payload": {"id": "parent", "cwd": "/Users/demo/other", "originator": "codex-tui"}})
         with tempfile.TemporaryDirectory() as tmp:
             day = Path(tmp) / "2026" / "11" / "05"
             day.mkdir(parents=True)
-            (day / src.name).write_text(src.read_text(encoding="utf-8") + parent + "\n", encoding="utf-8")
+            own = src.read_text(encoding="utf-8").replace('"id": "cx1"', '"id": "cx1", "originator": "Codex Desktop"', 1)
+            (day / src.name).write_text(own + parent + "\n", encoding="utf-8")
             ss = codex.read_all(DAY, Path(tmp))
-        self.assertEqual([s.id for s in ss], ["cx1"])
+        self.assertEqual([(s.id, s.app) for s in ss], [("cx1", "Codex Desktop")])
 
 
 def _compressed_copy(tmp: Path) -> Path:

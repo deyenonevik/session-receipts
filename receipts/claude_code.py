@@ -96,6 +96,7 @@ def _read_file(path: Path, window: Window, s: Session, usage: dict[str, Tokens],
             ref = Ref(str(path), n)
             if not by_subagent:
                 s.cwd = s.cwd or d.get("cwd", "")
+                s.app = s.app or str(d.get("entrypoint") or "")
                 s.branch = d.get("gitBranch") or s.branch
                 s.started = min(s.started or at, at)
                 s.ended = max(s.ended, at)

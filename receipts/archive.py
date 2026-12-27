@@ -24,6 +24,13 @@ def _size(entry: dict) -> int:
     return s.get("prompts", 0) + s.get("actions", 0)
 
 
+def _longer(old: dict, new: dict) -> bool:
+    """The old copy has actions or time the new one doesn't. Fewer prompts alone only means the
+    reader changed (it once took app notes for prompts): the new copy is right."""
+    a, b = old["summary"], new["summary"]
+    return a.get("actions", 0) > b.get("actions", 0) or (a.get("start") or "") < (b.get("start") or "") or (a.get("end") or "") > (b.get("end") or "")
+
+
 def load(root: Path) -> tuple[dict[str, tuple[Path, dict]], int]:
     """Every archived entry by session id, plus how many files could not be read."""
     found: dict[str, tuple[Path, dict]] = {}
@@ -83,7 +90,7 @@ def keep(root: Path, stored: dict[str, tuple[Path, dict]], e: dict) -> dict:
     whichever copy is fuller. Updates stored in place."""
     sid = e["summary"]["id"]
     old = stored.get(sid)
-    if old and _size(old[1]) > _size(e):
+    if old and _size(old[1]) > _size(e) and _longer(old[1], e):
         return old[1]
     path = save(root, e)
     if old and old[0] != path:

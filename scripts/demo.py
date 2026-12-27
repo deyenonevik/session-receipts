@@ -70,6 +70,7 @@ TROUBLE = [
 
 def claude_session(rng, sid, project, start):
     cwd = f"{HOME}/{project}"
+    app = ["cli", "claude-vscode", "claude-desktop"][sum(sid.encode()) % 3]
     t = start
     lines = []
 
@@ -79,7 +80,7 @@ def claude_session(rng, sid, project, start):
         return t.isoformat().replace("+00:00", "Z")
 
     def user(content, **extra):
-        lines.append({"type": "user", "timestamp": at(), "cwd": cwd, "gitBranch": "feature/x", "sessionId": sid,
+        lines.append({"type": "user", "timestamp": at(), "cwd": cwd, "gitBranch": "feature/x", "sessionId": sid, "entrypoint": app,
                       "message": {"role": "user", "content": content}, "origin": {"kind": "human"}, **extra})
 
     n = [0]
@@ -113,7 +114,7 @@ def claude_session(rng, sid, project, start):
 def codex_session(rng, sid, project, start):
     cwd = f"{HOME}/{project}"
     t = start
-    out = [{"timestamp": t.isoformat(), "type": "session_meta", "payload": {"id": sid, "cwd": cwd}},
+    out = [{"timestamp": t.isoformat(), "type": "session_meta", "payload": {"id": sid, "cwd": cwd, "originator": "codex-tui"}},
            {"timestamp": t.isoformat(), "type": "turn_context", "payload": {
                "model": "gpt-5-codex", "approval_policy": "on-request", "sandbox_policy": {"type": "workspace-write"}, "cwd": cwd}}]
 

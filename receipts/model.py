@@ -73,6 +73,7 @@ class Session:
     started: str = ""
     ended: str = ""
     title: str = ""
+    app: str = ""  # where it ran, as the log says it: claude-vscode, claude-desktop, codex-tui...
     branch: str = ""
     models: list[str] = field(default_factory=list)
     permission_mode: str = ""  # e.g. bypassPermissions, or Codex "never / danger-full-access"

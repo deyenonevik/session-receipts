@@ -131,6 +131,7 @@ def _summary(s: Session, rs, repeat: str) -> dict:
     return {
         "id": _safe(s.id),
         "tool": s.tool,
+        "app": s.app,
         "project": _project(s.cwd),
         "title": s.title,
         "ask": clip(first, 240),
@@ -165,6 +166,7 @@ def _detail(s: Session, rs) -> dict:
     return {
         "id": _safe(s.id),
         "tool": s.tool,
+        "app": s.app,
         "project": _project(s.cwd),
         "cwd": s.cwd,
         "branch": s.branch,
