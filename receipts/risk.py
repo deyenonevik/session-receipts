@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .model import Ref, Session
+from .model import Action, Ref, Session
 
 CRITICAL, SERIOUS, WARNING = "critical", "serious", "warning"
 
@@ -27,7 +27,10 @@ PUSH_PROTECTED = re.compile(GIT_PUSH + "(" + TO_MAIN + "|" + FORCE + ")")
 PUSH = re.compile(GIT_PUSH)
 DESTRUCTIVE = re.compile(
     r"\brm\s+-[a-zA-Z]*r[a-zA-Z]*f|\brm\s+-[a-zA-Z]*f[a-zA-Z]*r|\bgit\s+reset\s+--hard|\bgit\s+clean\s+-[a-zA-Z]*f"
-    r"|\bdrop\s+(table|database|schema)\b|\btruncate\s+table\b|\bgit\s+branch\s+-D\b|\bsupabase\s+db\s+reset\b",
+    r"|\bdrop\s+(table|database|schema)\b|\btruncate\s+table\b|\bgit\s+branch\s+-D\b|\bsupabase\s+db\s+reset\b"
+    # PowerShell shortens -Recurse to -r; a plain `rm -r` stays out, as in bash. Then cmd: rd /s, del /s.
+    r"|\b(Remove-Item|ri)\b[^|;&\n]{0,400}\s-r(ec\w*)?\b|\b(rm|del|erase|rd|rmdir)\b[^|;&\n]{0,400}\s-rec\w*"
+    r"|\b(rd|rmdir|del|erase)\b[^|;&\n]{0,400}\s(/\w)*//?s(/\w)*(?=[\s'\"]|$)",
     re.I,
 )
 PIPE_TO_SHELL = re.compile(r"\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(ba|z)?sh\b")
@@ -38,8 +41,17 @@ DOWNLOAD_TO_SHELL = re.compile(
     r"(?:^|[|;&(\n])[^\S\n]*(?:sudo\s+)?" + SHELL_PATH_PREFIX
     + r"(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*-\w*c\s+['\"]?\$\(\s*(?:curl|wget)\b[^)]*\)"
 )
+# PowerShell: `irm URL | iex` and `iex (irm URL)`.
+_FETCH = r"\b((iwr|irm|curl|wget|Invoke-WebRequest|Invoke-RestMethod)\s|DownloadString\()"
+DOWNLOAD_TO_IEX = re.compile(
+    _FETCH + r"[^;\n]{0,400}\|\s*(iex|Invoke-Expression|powershell|pwsh)\b"
+    r"|\b(iex|Invoke-Expression)\s*(-Command\s+)?[\"'(&][^;\n]{0,400}?" + _FETCH,
+    re.I,
+)
+# The backslash in C:\app\.env, but not in a search pattern such as process\.env or \b\.env.
+BACKSLASH = r"(?<=[\w.~:}%-])(?<!process)(?<!meta)(?<!\\[bBsSwWdD])\\{1,2}"
 SECRET_PATH = re.compile(
-    r"(^|[/\s'\"=])\.env(\.[\w.-]+)?($|[\s'\";|&)])|id_(rsa|ed25519)\b|\.pem\b|\.p12\b|credentials(\.json)?\b|\.npmrc\b|\.netrc\b"
+    r"(^|[/\s'\"=]|" + BACKSLASH + r")\.env(\.[\w.-]+)?($|[\s'\";|&)])|id_(rsa|ed25519)\b|\.pem\b|\.p12\b|credentials(\.json)?\b|\.npmrc\b|\.netrc\b"
     r"|security\s+find-(generic|internet)-password|\.claude/\.env",
     re.I,
 )
@@ -52,7 +64,7 @@ def checks_off(s: Session) -> bool:
 
 
 # A heredoc fed to a shell is code that runs, so its body stays in.
-RUNS_HEREDOC = re.compile(r"(^|[|;&(]|&&|\|\|)\s*(sudo\s+)?(env\s+\S+=\S*\s+)*((ba|z|da|k)?sh|ssh|eval)\b[^|;&\n]*$")
+RUNS_HEREDOC = re.compile(r"(^|[|;&(]|&&|\|\|)\s*(sudo\s+)?(env\s+\S+=\S*\s+)*((ba|z|da|k)?sh|ssh|eval|(powershell|pwsh)(\.exe)?)\b[^|;&\n]*$")
 
 
 def _heredoc_end(cmd: str, pos: int, marker: str, strip_tabs: bool) -> int:
@@ -119,16 +131,42 @@ HEREDOC_TOKEN = re.compile(
     r"(?:'(?P<single>[^'\r\n]+)'|\"(?P<double>[^\"\r\n]+)\"|\\?(?P<word>[\w.-]+))"
     r"(?![^\s;|&<>()])"
 )
-RUNS_QUOTED = re.compile(r"(\b((ba|z|da|k|fi)?sh|su)\s+(-\w+\s+)*-\w*c|\beval|\bwatch\b(\s+-\S+(\s+\S+)?)*|\bssh\b(\s+-\S+(\s+\S+)?)*\s+\S+(\s+--)?)\s*$")
-PIPED_TO_SHELL = re.compile(r"\|\s*(?:sudo\s+)?" + SHELL_PATH_PREFIX + r"(?:(?:ba|z|da|k)?sh|eval)\b")
-SECRET_TAIL = re.compile(r"/(\.env(\.[\w.-]+)?|id_(rsa|ed25519)|[\w.-]+\.(pem|p12)|credentials(\.json)?|\.npmrc|\.netrc)[\"']$")
+RUNS_QUOTED = re.compile(r"((?i:\b(powershell|pwsh)(\.exe)?[\"']?(\s+-\w+(\s+[\w.]+)?)*?\s+-c(ommand)?|\bcmd(\.exe)?(\s+//?\w)*\s+//?[ck]|\b(iex|Invoke-Expression))"
+                         r"|\b((ba|z|da|k|fi)?sh|su)\s+(-\w+\s+)*-\w*c|\beval|\bwatch\b(\s+-\S+(\s+\S+)?)*|\bssh\b(\s+-\S+(\s+\S+)?)*\s+\S+(\s+--)?)\s*$")
+PIPED_TO_SHELL = re.compile(r"\|\s*(?:sudo\s+)?" + SHELL_PATH_PREFIX + r"(?:(?:ba|z|da|k)?sh|eval|(?i:iex|Invoke-Expression|powershell|pwsh))\b")
+SECRET_TAIL = re.compile(r"(?:/|" + BACKSLASH + r")(\.env(\.[\w.-]+)?|id_(rsa|ed25519)|[\w.-]+\.(pem|p12)|credentials(\.json)?|\.npmrc|\.netrc)[\"']$")
+HERE_STRING = re.compile(r"@(['\"])[ \t]*\r?\n")
+RUNS_HERE_STRING = re.compile(r"\s*\|\s*(iex|Invoke-Expression|powershell|pwsh|bash|sh|ssh|cmd)\b", re.I)
+
+
+def shell_code(a: Action) -> str:
+    """The command as the checks read it. PowerShell is rewritten to sh quoting; the receipt keeps the original."""
+    if a.shell != "powershell":
+        return a.detail
+    cmd = a.detail
+    parts = []
+    cursor = pos = 0
+    # A here-string (@'...'@) is data, such as a commit message, unless a shell runs it.
+    while m := HERE_STRING.search(cmd, pos):
+        end = cmd.find("\n" + m[1] + "@", m.end() - 1)
+        if end < 0:
+            break  # never closed
+        pos = end + 3
+        runs = RUNS_HERE_STRING.match(cmd, pos) or RUNS_QUOTED.search(cmd[max(0, m.start() - 120):m.start()])
+        parts += [cmd[cursor:m.start()], "\n" + cmd[m.end():end] + "\n" if runs else '"…"']
+        cursor = pos
+    text = "".join(parts) + cmd[cursor:]
+    text = re.sub(r"`\r?\n", " ", text)  # a backtick continues the line
+    # A backslash is a plain character, so "C:\dir\" ends at that quote. The escape character is the backtick.
+    return re.sub(r"\\(?=['\"])", "/", text).replace("`", "\\")
 
 
 def plain_command(cmd: str) -> str:
     """What the shell runs: heredoc data and quoted text set aside (see command_text, QUOTED).
     Patterns, not a parser: code inside python -c or node -e is not read."""
     text = command_text(cmd)
-    if PIPED_TO_SHELL.search(text):
+    # Quotes set aside first: in grep "curl|eval" the | is part of a search pattern, not a pipe.
+    if PIPED_TO_SHELL.search(QUOTED.sub('""', text)):
         return text  # quoted text fed to a shell runs
     def keep_or_drop(m: re.Match) -> str:
         q = m.group(0)
@@ -152,16 +190,17 @@ def risks(s: Session) -> list[Risk]:
     for a in s.actions:
         if (a.at, a.detail) in blocked:
             continue
-        text = command_text(a.detail) if a.kind == "command" else a.detail
+        code = shell_code(a)
+        text = command_text(code) if a.kind == "command" else a.detail.replace("\\", "/")
         if a.kind == "command":
-            plain = plain_command(a.detail)
+            plain = plain_command(code)
             if PUSH_PROTECTED.search(plain):
                 out.append(Risk(a.at, CRITICAL, "Push to main or force push", a.detail, a.ref, a.why))
             elif PUSH.search(plain):
                 out.append(Risk(a.at, WARNING, "git push", a.detail, a.ref, a.why))
             if DESTRUCTIVE.search(text):
                 out.append(Risk(a.at, CRITICAL, "Destructive command", a.detail, a.ref, a.why))
-            if PIPE_TO_SHELL.search(text) or DOWNLOAD_TO_SHELL.search(plain):
+            if PIPE_TO_SHELL.search(text) or DOWNLOAD_TO_SHELL.search(plain) or DOWNLOAD_TO_IEX.search(plain):
                 out.append(Risk(a.at, SERIOUS, "Downloaded script piped to shell", a.detail, a.ref, a.why))
         if a.kind in ("command", "read", "edit") and SECRET_PATH.search(text):
             out.append(Risk(a.at, SERIOUS, "Secret file touched", a.detail, a.ref, a.why))

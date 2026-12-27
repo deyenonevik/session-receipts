@@ -58,6 +58,11 @@ class ClaudeCodeReader(unittest.TestCase):
         t = self.s.tokens
         self.assertEqual((t.input, t.cache_read, t.cache_write, t.output), (60, 600, 120, 30))
 
+    def test_powershell_tool_is_a_command(self):
+        a = claude_code._action("PowerShell", {"command": "git status", "description": "See changes"}, "", None)
+        self.assertEqual((a.kind, a.detail, a.shell, a.why), ("command", "git status", "powershell", "See changes"))
+        self.assertEqual(claude_code._action("Bash", {"command": "ls"}, "", None).shell, "")
+
     def test_bad_line_noted(self):
         self.assertTrue(any("unreadable" in n for n in self.s.notes))
 
@@ -78,6 +83,12 @@ class CodexReader(unittest.TestCase):
         self.assertEqual([c.detail for c in self.s.commands], ["git push origin main", "npm test", "rm -rf build"])
         failed = next(c for c in self.s.commands if c.detail == "npm test")
         self.assertEqual((failed.ok, failed.error), (False, "exit 1: 1 failing"))
+
+    def test_powershell_wrapper(self):
+        exe = r"C:\Program Files\x\pwsh.exe"
+        self.assertTrue(codex._runs_powershell([exe, "-Command", "git status"]))
+        self.assertEqual(codex._command([exe, "-NoProfile", "-Command", "git status"]), "git status")
+        self.assertFalse(codex._runs_powershell(["/bin/zsh", "-lc", "git status"]))
 
     def test_edits_tools_denials(self):
         self.assertEqual(self.s.files_changed, ["/Users/demo/other/README.md"])

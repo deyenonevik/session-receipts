@@ -223,10 +223,10 @@ const LEVEL = {critical:"Critical", serious:"Serious", warning:"Warning"};
 const LEVELS_NOTE = "A label means this kind of command can do harm, not that harm happened.";
 // One line per label in risk.py: what it means, when it is usually fine, when to look closer.
 const EXPLAIN = {
-  "Destructive command": "A delete or reset, such as rm -rf, git reset --hard, git clean -f, git branch -D or drop table. Usually fine when it targets a temp folder, or a file that is rebuilt straight after. Check it when it targets project files or data you did not ask to remove.",
+  "Destructive command": "A delete or reset, such as rm -rf, git reset --hard, git clean -f, git branch -D, drop table or Remove-Item -Recurse. Usually fine when it targets a temp folder, or a file that is rebuilt straight after. Check it when it targets project files or data you did not ask to remove.",
   "Push to main or force push": "Code went straight to main or master, or a force push rewrote history on the remote. Usually fine when you asked for it in a repo only you use. Check it in a shared repo, or when you did not ask for a push.",
   "git push": "Code was sent to a remote, such as GitHub. Usually fine when you asked for the push. Check it when you did not.",
-  "Downloaded script piped to shell": "A script was downloaded and run at once, without being read first (curl … | sh). Usually fine for a known install page you asked for. Check it when you do not know the source.",
+  "Downloaded script piped to shell": "A script was downloaded and run at once, without being read first (curl … | sh, or irm … | iex). Usually fine for a known install page you asked for. Check it when you do not know the source.",
   "Secret file touched": "A file that often holds keys or passwords was read, edited or named in a command: .env, .pem, .p12, credentials.json, .npmrc, .netrc or an SSH key. Usually fine when it was needed for a task you asked for. Check it when its contents were printed or sent somewhere.",
   "Blocked": "A hook, your permission settings, the sandbox or you stopped this action, so it did not run. Check it when it keeps happening: a rule may be too strict, or the agent keeps retrying.",
 };

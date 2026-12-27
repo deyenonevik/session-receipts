@@ -13,6 +13,7 @@ noted on the session instead of guessed.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from .model import Action, Denial, Prompt, Ref, Session, Tokens
@@ -133,7 +134,8 @@ def _item(item: dict, at: str, ref: Ref, s: Session, unknown: set[str]) -> None:
         return
 
     if t == "CommandExecution":
-        a = Action(at, "command", "exec", _command(item.get("command")), ref)
+        a = Action(at, "command", "exec", _command(item.get("command")), ref,
+                   shell="powershell" if _runs_powershell(item.get("command")) else "")
         if status != "completed":
             a.ok = False
             out = str(item.get("aggregated_output") or "").strip()
@@ -167,8 +169,16 @@ def _item(item: dict, at: str, ref: Ref, s: Session, unknown: set[str]) -> None:
         s.denials.append(Denial(at=at, what=a.detail, reason=status, source="user" if "user" in status else "permission", ref=ref))
 
 
+def _runs_powershell(cmd) -> bool:
+    """['C:\\...\\pwsh.exe', '-Command', 'git push']"""
+    return (isinstance(cmd, list) and len(cmd) >= 3 and str(cmd[-2]).lower() in ("-command", "-c")
+            and bool(re.search(r"(^|[\\/])(powershell|pwsh)(\.exe)?$", str(cmd[0]), re.I)))
+
+
 def _command(cmd) -> str:
     """['/bin/zsh', '-lc', 'git push'] -> 'git push'."""
+    if _runs_powershell(cmd):
+        return str(cmd[-1])
     if isinstance(cmd, list):
         if len(cmd) >= 3 and cmd[1] in ("-c", "-lc", "-l"):
             return str(cmd[-1])

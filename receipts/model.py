@@ -33,6 +33,7 @@ class Action:
     error: str = ""
     by_subagent: bool = False
     why: str = ""  # the agent's own one-line reason (Bash description): its claim, not a fact
+    shell: str = ""  # "powershell" when that ran the command; its quoting differs from sh
 
 
 @dataclass

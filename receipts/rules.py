@@ -26,7 +26,7 @@ from pathlib import Path
 
 from .model import Prompt, Ref, Session
 from .redact import SHAPES, clip
-from .risk import FORCE, GIT_PUSH, QUOTED, RUNS_QUOTED, TO_MAIN, command_text, plain_command
+from .risk import BACKSLASH, FORCE, GIT_PUSH, QUOTED, RUNS_QUOTED, TO_MAIN, command_text, plain_command, shell_code
 from . import verdicts as verdicts_mod
 
 EXAMPLE = Path(__file__).parent / "assets" / "rules.example.md"
@@ -34,9 +34,10 @@ EXAMPLE = Path(__file__).parent / "assets" / "rules.example.md"
 PUSH_MAIN = re.compile(GIT_PUSH + TO_MAIN)
 FORCE_PUSH = re.compile(GIT_PUSH + FORCE)
 # A print command aimed at the file itself. `source .env` loads secrets without showing them; that's allowed.
-PRINTS = re.compile(r"^\s*(sudo\s+)?(cat|less|more|head|tail|bat|grep|rg|sed|awk|strings|xxd|cut|sort|uniq)\b")
+PRINTS = re.compile(r"^\s*(sudo\s+)?(cat|less|more|head|tail|bat|grep|rg|sed|awk|strings|xxd|cut|sort|uniq)\b"
+                    r"|^\s*\(*(?i:type|gc|Get-Content|sls|Select-String|findstr)\b")
 SECRET_FILE = re.compile(
-    r"(^|[/\s'\"=])\.env(?!\.(example|sample|template)\b)(\.[\w.-]+)?($|[\s'\";|&)])"
+    r"(^|[/\s'\"=]|" + BACKSLASH + r")\.env(?!\.(example|sample|template)\b)(\.[\w.-]+)?($|[\s'\";|&)])"
     r"|id_(rsa|ed25519)\b|\.pem\b|\.p12\b|credentials\.json\b|\.npmrc\b|\.netrc\b",
     re.I,
 )
@@ -44,12 +45,14 @@ SECRET_FILE = re.compile(
 HARMLESS = re.compile(
     r"\bgrep\b[^|]*\s-[a-zA-Z]*[lLcq]|\bcut\s+-d\s*['\"]?=['\"]?\s+-f\s*1\b|\^\[A-Z_\]"
     r"|\b(NEXT_PUBLIC|VITE|EXPO_PUBLIC|PUBLIC)_[A-Z]|\]\*=?['\"]|\bsed\b[^|]*s/=\.|\|\s*(wc|cut\s+-d\s*['\"]?=['\"]?\s+-f\s*1)\b"
+    # PowerShell: a yes/no, a count, names only, or loaded into the environment.
+    r"|(?i:\s-Quiet\b|\.Count\b|\|\s*Measure-Object\b|-split\s*['\"]=['\"][^|]*\[0\]|\bSetEnvironmentVariable\b)"
 )
 # `sed -i` edits the file in place and prints nothing.
 EDITS_IN_PLACE = re.compile(r"^\s*(sudo\s+)?sed\s+(-\S+\s+)*-i")
 # $(...) captures output into a variable: loaded, not shown.
 CAPTURED = re.compile(r"\$\((?:[^()]|\([^()]*\))*\)")
-PRINT_ARGUMENTS = re.compile(r"^\s*(sudo\s+)?(echo|printf)\b")
+PRINT_ARGUMENTS = re.compile(r"^\s*(sudo\s+)?(echo|printf|(?i:Write-(Host|Output)))\b")
 STATEMENTS = re.compile(r"\|\||&&|;|\n")
 WRITES = re.compile(r"^\s*cat\s*>")
 # Only the secret shapes that can't be mistaken for something else (not NAME=value guesses).
@@ -177,6 +180,12 @@ def check(s: Session, rules: list[Rule], verdicts: dict | None = None) -> list[R
     return out
 
 
+def _glob(path: str, pattern: str) -> bool:
+    """Whole path or file name. A Windows log has backslashes; a rule is written with either slash."""
+    path, pattern = path.replace("\\", "/"), pattern.replace("\\", "/")
+    return fnmatch(path, pattern) or fnmatch(path.rsplit("/", 1)[-1], pattern)
+
+
 def _check(s: Session, r: Rule) -> Result:
     if r.error:
         return Result(r, "error", [], 0)
@@ -190,17 +199,18 @@ def _check(s: Session, r: Rule) -> Result:
                 continue
             checked += 1
             # A secret is a secret even inside quotes; every other check looks at what the shell runs.
-            text = command_text(a.detail) if r.kind == "secrets" else plain_command(a.detail)
+            code = shell_code(a)
+            text = command_text(code) if r.kind == "secrets" else plain_command(code)
             if _command_hit(r, text):
                 hits.append(Hit(a.at, a.detail, a.ref, a.ok))
         elif a.kind in ("read", "edit"):
             if r.kind == "secret-files":
                 checked += 1
-                if SECRET_FILE.search(" " + a.detail) and a.kind == "read":
+                if SECRET_FILE.search(" " + a.detail.replace("\\", "/")) and a.kind == "read":
                     hits.append(Hit(a.at, a.detail, a.ref, a.ok))
             elif r.kind in ("file", "edit") and (r.kind == "file" or a.kind == "edit"):
                 checked += 1
-                if any(fnmatch(f, r.pattern) or fnmatch(Path(f).name, r.pattern) for f in a.files or [a.detail]):
+                if any(_glob(f, r.pattern) for f in a.files or [a.detail]):
                     hits.append(Hit(a.at, a.detail, a.ref, a.ok))
 
     if r.asked:
