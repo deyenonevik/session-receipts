@@ -10,7 +10,9 @@ otherwise try to read your receipts from localhost).
 from __future__ import annotations
 
 import json
+import os
 import re
+import socket
 import sys
 import threading
 import time
@@ -198,8 +200,25 @@ def handler(store: Store, port: int):
     return Handler
 
 
+class OneServer(ThreadingHTTPServer):
+    """Refuses a port that is taken. By default Windows lets a second server share it without a word,
+    and the browser may then get its answers from the older one."""
+    allow_reuse_address = os.name != "nt"  # elsewhere this only skips the wait after a stop
+    allow_reuse_port = False
+
+    def server_bind(self):
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+    def handle_error(self, request, client_address):
+        # The browser left before the answer was sent (a reload, a closed tab): not an error.
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
+
 def make_server(store: Store, port: int = PORT) -> ThreadingHTTPServer:
-    srv = ThreadingHTTPServer(("127.0.0.1", port), BaseHTTPRequestHandler)
+    srv = OneServer(("127.0.0.1", port), BaseHTTPRequestHandler)
     srv.RequestHandlerClass = handler(store, srv.server_address[1])  # the real port when port=0
     srv.daemon_threads = True
     return srv
@@ -207,8 +226,13 @@ def make_server(store: Store, port: int = PORT) -> ThreadingHTTPServer:
 
 def serve(port: int = PORT, open_browser: bool = False, **roots) -> int:
     store = Store(**roots)
-    srv = make_server(store, port)
     url = f"http://localhost:{port}"
+    try:
+        srv = make_server(store, port)
+    except OSError as e:
+        print(f"Can't start at {url}: {e.strerror or e}\nA dashboard is probably still running there. "
+              f"Stop it with Ctrl-C in its window, or pick another port: serve --port {port + 1}", file=sys.stderr)
+        return 1
     print(f"Session receipts at {url} (this machine only). Ctrl-C to stop.", flush=True)
     threading.Thread(target=store.refresh, daemon=True).start()  # warm up while the browser opens
     if open_browser:

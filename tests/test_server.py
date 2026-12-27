@@ -116,5 +116,31 @@ class InstallOffMac(unittest.TestCase):
             self.assertEqual(list(Path(tmp).iterdir()), [])
 
 
+class OneDashboard(unittest.TestCase):
+    def test_a_browser_that_left_is_not_reported(self):
+        for error, reported in ((ConnectionAbortedError(), False), (BrokenPipeError(), False), (ValueError("a real bug"), True)):
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                try:
+                    raise error
+                except Exception:
+                    object.__new__(server.OneServer).handle_error(None, ("127.0.0.1", 1))
+            self.assertEqual("a real bug" in err.getvalue(), reported)
+            self.assertEqual(bool(err.getvalue()), reported)
+
+    def test_second_server_on_the_same_port_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            roots = {"claude_root": Path(tmp), "codex_root": Path(tmp), "out": Path(tmp) / "out"}
+            first = server.make_server(server.Store(**roots), 0)
+            port = first.server_address[1]
+            try:
+                with mock.patch("webbrowser.open") as browser, contextlib.redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual(server.serve(port, open_browser=True, **roots), 1)
+                browser.assert_not_called()
+                self.assertIn("still running", err.getvalue())
+            finally:
+                first.server_close()
+            server.make_server(server.Store(**roots), port).server_close()  # free again once stopped
+
+
 if __name__ == "__main__":
     unittest.main()
