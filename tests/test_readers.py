@@ -81,6 +81,13 @@ class ClaudeCodePrompts(unittest.TestCase):
     def texts(self, *contents):
         return [p.text for p in self.read(*({"message": {"content": c}} for c in contents)).prompts]
 
+    def test_tokens_count_in_the_hour_of_each_reply(self):
+        reply = lambda i, at, n: {"type": "assistant", "timestamp": at, "message": {"id": i, "content": [], "usage": {"output_tokens": n}}}
+        s = self.read({"message": {"content": "hi"}}, reply("m1", "2026-11-05T10:59:59Z", 5), reply("m1", "2026-11-05T11:00:01Z", 5),
+                      reply("m2", "2026-11-05T13:00:00Z", 7))
+        self.assertEqual((s.tokens.total, [t.total for t in s.hours.values()]), (12, [5, 7]))
+        self.assertEqual([u[1] for u in dashboard.entry(s)["summary"]["use"]], [5, 7])
+
     def test_app_is_read_and_shown_as_logged(self):
         ask = {"message": {"content": "hi"}}
         for app in ("claude-vscode", "something-new"):
@@ -182,6 +189,42 @@ class CodexReader(unittest.TestCase):
             (day / src.name).write_text(own + parent + "\n", encoding="utf-8")
             ss = codex.read_all(DAY, Path(tmp))
         self.assertEqual([(s.id, s.app) for s in ss], [("cx1", "Codex Desktop")])
+
+
+class CodexTokens(unittest.TestCase):
+    """Tokens count when each reply happened, from the usage records or, in older logs, the running total."""
+
+    def read(self, *lines, window=DAY, meta=None):
+        head = {"timestamp": "2026-11-05T09:00:00Z", "type": "session_meta", "payload": {"id": "x", "cwd": "/p", **(meta or {})}}
+        with tempfile.TemporaryDirectory() as tmp:
+            day = Path(tmp) / "2026" / "11" / "05"
+            day.mkdir(parents=True)
+            (day / "rollout-x.jsonl").write_text("".join(json.dumps(x) + "\n" for x in (head, *lines)), encoding="utf-8")
+            return codex.read_all(window, Path(tmp))
+
+    def count(self, at, total, last):
+        u = lambda n: {"input_tokens": n, "cached_input_tokens": 0, "output_tokens": 0, "total_tokens": n}
+        return {"timestamp": at, "type": "event_msg", "payload": {"type": "token_count", "info": {"total_token_usage": u(total), "last_token_usage": u(last)}}}
+
+    def test_running_total_counts_only_what_was_added(self):
+        # Starts at 5000 from the session it continues; 5300 is logged twice; then it starts again.
+        [s] = self.read(self.count("2026-11-05T10:00:00Z", 5000, 100), self.count("2026-11-05T11:00:00Z", 5300, 300),
+                        self.count("2026-11-05T11:01:00Z", 5300, 300), self.count("2026-11-05T12:00:00Z", 50, 50))
+        self.assertEqual(s.tokens.total, 450)
+        self.assertEqual([t.total for t in s.hours.values()], [100, 300, 50])
+        self.assertTrue(s.started)
+
+    def test_only_the_window_is_counted(self):
+        [s] = self.read(self.count("2026-11-04T10:00:00Z", 100, 100), self.count("2026-11-05T10:00:00Z", 150, 50))
+        self.assertEqual(s.tokens.total, 50)
+
+    def test_usage_records_win(self):
+        record = {"timestamp": "2026-11-05T10:00:00Z", "type": "token_usage_record", "payload": {"response_id": "r", "usage": {"input_tokens": 7}}}
+        [s] = self.read(record, self.count("2026-11-05T10:00:00Z", 5000, 7), meta={"source": {"subagent": {"other": "guardian"}}})
+        self.assertEqual((s.tokens.total, s.title), (7, "Subagent: guardian"))
+        s.permission_mode = "approval never · sandbox read-only"
+        row = dashboard.entry(s)["summary"]
+        self.assertEqual((row["helper"], row["checksOff"]), (True, False))
 
 
 def _compressed_copy(tmp: Path) -> Path:

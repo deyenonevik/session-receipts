@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import archive, rules as rulebook, verdicts
-from .model import Session
+from .model import Session, Tokens
 from .redact import clip, forget_cache, redact, redact_tree
 from .risk import checks_off, command_text, risks
 from .window import parse_ts
@@ -148,7 +148,8 @@ def _summary(s: Session, rs, repeat: str) -> dict:
         "blocked": len(s.denials),
         "subagents": s.subagents,
         "tokens": s.tokens.total,
-        "w": round(weighted(s)),
+        "w": round(weighted(s.tokens)),
+        "use": [[h, t.total, round(weighted(t))] for h, t in sorted(s.hours.items())],
         "fails": [_sig(a.detail) for a in s.commands if not a.ok][:8],
         "blockedWhat": [_sig(d.what) for d in s.denials][:8],
         "risk": {lvl: n for lvl, n in Counter(r.level for r in rs).items()},
@@ -156,7 +157,8 @@ def _summary(s: Session, rs, repeat: str) -> dict:
         "repeat": repeat,
         "models": s.models,
         "mode": s.permission_mode,
-        "checksOff": checks_off(s),
+        "checksOff": checks_off(s) and not s.helper,  # helpers never ask: not the user's choice
+        "helper": s.helper,
         "notes": s.notes,
     }
 
@@ -190,8 +192,7 @@ def _detail(s: Session, rs) -> dict:
     }
 
 
-def weighted(s: Session) -> float:
-    t = s.tokens
+def weighted(t: Tokens) -> float:
     return (t.input * WEIGHTS["input"] + t.cache_write * WEIGHTS["cache_write"]
             + t.cache_read * WEIGHTS["cache_read"] + t.output * WEIGHTS["output"])  # Codex output already includes reasoning
 

@@ -58,6 +58,11 @@ def read_session(path: Path, window: Window) -> Session:
     bad_lines = 0
     unknown: set[str] = set()
     meta_seen = False
+    subagent = ""
+    has_records = False
+    records: list[tuple[str, Tokens]] = []  # tokens per reply
+    counted: list[tuple[str, Tokens]] = []  # the same from the running total: older logs have only that
+    total: dict | None = None
 
     with _open(path) as fh:
         for n, line in enumerate(fh, 1):
@@ -76,6 +81,10 @@ def read_session(path: Path, window: Window) -> Session:
                 if not meta_seen:  # a forked session also carries its parent's session_meta further down
                     s.id = p.get("id") or s.id
                     s.app = str(p.get("originator") or "")
+                    source = p.get("source")
+                    if isinstance(source, dict) and "subagent" in source:
+                        sub = source["subagent"]
+                        subagent = f"Subagent: {sub['other']}" if isinstance(sub, dict) and sub.get("other") else "Subagent"
                     meta_seen = True
                 s.cwd = p.get("cwd") or s.cwd
                 continue
@@ -88,6 +97,17 @@ def read_session(path: Path, window: Window) -> Session:
                 s.cwd = p.get("cwd") or s.cwd
                 continue
 
+            if kind == "event_msg" and p.get("type") == "token_count" and isinstance(p.get("info"), dict):
+                now = p["info"].get("total_token_usage") or {}
+                # A continued session starts from its parent's total, so the first step is the last reply only.
+                step = (p["info"].get("last_token_usage") or now) if total is None else _since(total, now)
+                total = now
+                if window.has(ts):
+                    counted.append((iso(ts), _tokens(step)))
+                continue
+            if kind == "token_usage_record":
+                has_records = True
+
             if not window.has(ts):
                 continue
             at = iso(ts)
@@ -98,14 +118,7 @@ def read_session(path: Path, window: Window) -> Session:
                 u = p.get("usage") if isinstance(p.get("usage"), dict) else None
                 if u and rid not in seen_responses:
                     seen_responses.add(rid)
-                    cached = u.get("cached_input_tokens") or 0
-                    s.tokens.add(Tokens(
-                        input=max((u.get("input_tokens") or 0) - cached, 0),  # Codex counts cached inside input
-                        cache_read=cached,
-                        cache_write=u.get("cache_write_input_tokens") or 0,
-                        output=u.get("output_tokens") or 0,
-                        reasoning=u.get("reasoning_output_tokens") or 0,
-                    ))
+                    records.append((at, _tokens(u)))
                 continue
 
             if kind == "event_msg" and p.get("type") == "item_completed" and isinstance(p.get("item"), dict):
@@ -114,14 +127,40 @@ def read_session(path: Path, window: Window) -> Session:
                 s.ended = max(s.ended, at)
                 _item(p["item"], at, ref, s, unknown)
 
+    used = records if has_records else counted
+    for at, t in used:
+        s.spend(at, t)
+    if used and not s.started:  # tokens but no steps we can read
+        s.started, s.ended = used[0][0], used[-1][0]
+    if subagent and not s.prompts:
+        s.helper = True
+        s.title = s.title or subagent
     if bad_lines:
         s.notes.append(f"{bad_lines} unreadable line(s)")
     if items == 0 and path.stat().st_size > 0 and window.has(_first_ts(path)):
-        s.notes.append("No item_completed events: older Codex log format, not read")
+        s.notes.append("No item_completed events: older Codex log format, steps not read")
     if unknown:
         s.notes.append("Unknown Codex step types skipped: " + ", ".join(sorted(unknown)))
     s.actions.sort(key=lambda a: a.at)
     return s
+
+
+def _tokens(u: dict) -> Tokens:
+    cached = u.get("cached_input_tokens") or 0
+    return Tokens(
+        input=max((u.get("input_tokens") or 0) - cached, 0),  # Codex counts cached inside input
+        cache_read=cached,
+        cache_write=u.get("cache_write_input_tokens") or 0,
+        output=u.get("output_tokens") or 0,
+        reasoning=u.get("reasoning_output_tokens") or 0,
+    )
+
+
+def _since(before: dict, now: dict) -> dict:
+    """What the running total grew by. It can repeat, or start again from zero."""
+    if (now.get("total_tokens") or 0) < (before.get("total_tokens") or 0):
+        return now
+    return {k: max((v or 0) - (before.get(k) or 0), 0) for k, v in now.items()}
 
 
 def _item(item: dict, at: str, ref: Ref, s: Session, unknown: set[str]) -> None:
@@ -199,4 +238,4 @@ def _first_ts(path: Path):
 
 def read_all(window: Window, root: Path = DEFAULT_ROOT) -> list[Session]:
     sessions = (read_session(p, window) for p in find_logs(window, root))
-    return [s for s in sessions if not s.empty() or any("not read" in n for n in s.notes)]
+    return [s for s in sessions if not s.empty() or s.tokens.total or any("not read" in n for n in s.notes)]

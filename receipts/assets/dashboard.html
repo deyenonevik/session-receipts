@@ -255,18 +255,26 @@ $("#built").textContent = (D.live ? "live · updated " : "built ") + localDay(ne
 
 // A frozen copy (the hosted demo) counts its days from when it was built, not from today.
 const now = () => D && D.frozen ? new Date(D.built) : new Date();
+// Tokens by hour. Older archived receipts have only a total: it counts on the start.
+const useOf = s => s.use && s.use.length ? s.use : [[`${s.day}T${String(s.hour).padStart(2,"0")}`, s.tokens, s.w]];
+// A session belongs to a period when it started or used tokens in it, with only the tokens of that period.
+function within(s, from, today){
+  if (!from) return s;
+  const inside = d => d >= from && d <= today, use = useOf(s).filter(([h]) => inside(h.slice(0,10)));
+  if (!inside(s.day) && !use.length) return null;
+  return {...s, use, earlier: s.day < from, tokens: use.reduce((a,u)=>a+u[1],0), w: use.reduce((a,u)=>a+u[2],0)};
+}
 function filtered(whole){
   const today = localDay(now());
   let from = "";
   if (S.period !== "all"){ const d = now(); d.setDate(d.getDate() - (Number(S.period) - 1)); from = localDay(d); }
   const q = S.q.trim().toLowerCase();
   return D.sessions.filter(s =>
-    (!from || (s.day >= from && s.day <= today)) &&
     (S.tool === "all" || s.tool === S.tool) &&
     (S.app === "all" || appName(s) === S.app) &&
     (whole || S.sched || !s.repeat) &&
     (whole || !q || [s.project, s.ask, s.title, ...s.riskLabels].join(" ").toLowerCase().includes(q))
-  );
+  ).map(s => within(s, from, today)).filter(Boolean);
 }
 
 function render(){
@@ -300,7 +308,7 @@ function tiles(rows){
   const schedTok = sched.reduce((a,s)=>a+s.tokens,0);
   const risky = rows.filter(s=>s.risk.critical).length;
   const T = [
-    ["Sessions", fmt(rows.length), `${fmt(sched.length)} scheduled · ${Math.round(100*rows.filter(s=>s.checksOff).length/Math.max(1,rows.length))}% without permission checks`],
+    ["Sessions", fmt(rows.length), `${fmt(sched.length)} scheduled · ${Math.round(100*rows.filter(s=>s.checksOff).length/Math.max(1,rows.filter(s=>!s.helper).length))}% without permission checks`],
     ["Prompts", fmt(sum("prompts")), `${fmt(sum("actions"))} actions`],
     ["Commands", fmt(sum("commands")), `${fmt(sum("failed"))} failed`],
     ["Files changed", fmt(sum("edits")), `across ${new Set(rows.filter(s=>s.edits).map(s=>s.project)).size} projects`],
@@ -428,17 +436,24 @@ function chart(rows){
   const buckets = new Map();
   if (byHour) for (let i=0;i<24;i++) buckets.set(i,{k:i,label:String(i).padStart(2,"0"),tokens:0,n:0});
   else {
-    const days = rows.map(s=>s.day).filter(Boolean).sort();
+    const days = rows.flatMap(s => useOf(s).map(([h]) => h.slice(0,10))).filter(Boolean).sort();
     if (days.length){
       const end = S.period === "all" ? new Date(days[days.length-1]+"T12:00:00") : now();
       const start = S.period === "all" ? new Date(days[0]+"T12:00:00") : (()=>{const d=now(); d.setDate(d.getDate()-Number(S.period)+1); return d;})();
       for (let d=new Date(start); localDay(d) <= localDay(end); d.setDate(d.getDate()+1)) buckets.set(localDay(d),{k:localDay(d),label:dayName(localDay(d)),tokens:0,n:0});
     }
   }
-  for (const s of rows){ const b = buckets.get(byHour ? s.hour : s.day); if (b){ b.tokens += s.tokens; b.n++; } }
+  for (const s of rows){
+    const hit = new Set();
+    for (const [h, tokens] of useOf(s)){
+      const b = buckets.get(byHour ? Number(h.slice(11)) : h.slice(0,10));
+      if (b){ b.tokens += tokens; hit.add(b); }
+    }
+    for (const b of hit) b.n++;
+  }
   const data = [...buckets.values()];
   $("#charttitle").textContent = byHour ? "Tokens per hour, today" : "Tokens per day";
-  $("#charthint").textContent = "Cache reads included: they are most of the count on long sessions. Each session counts on the day it started.";
+  $("#charthint").textContent = "Cache reads included: they are most of the count on long sessions. Each reply counts when it happened, so a long session can be on several days.";
   $("#tabletoggle").textContent = S.table ? "Show as chart" : "Show as table";
   $("#chart").hidden = S.table; $("#charttable").hidden = !S.table;
   if (S.table){
@@ -541,7 +556,7 @@ function srow(s){
     h("div",{class:"t"}, time(s.start), s.mins ? h("div",{class:"muted",style:"font-size:11px"}, s.mins+" min") : null),
     h("div",{class:"mid"}, h("div",{}, h("span",{class:"p"},s.project), " ", h("span",{class:"badge tool"},toolApp(s)), s.repeat ? h("span",{class:"badge tool"},"scheduled") : null, riskBadges(s), ruleBadges(s)),
       h("div",{class:"a"}, s.title || s.ask || "(no prompt)")),
-    h("div",{class:"meta"}, h("span",{title:"prompts"}, s.prompts+" asks"), h("span",{title:"commands"}, s.commands+" cmds"), h("span",{title:"files changed"}, s.edits+" files"), h("span",{title:"tokens"}, short(s.tokens))));
+    h("div",{class:"meta"}, h("span",{title:"prompts"}, s.prompts+" asks"), h("span",{title:"commands"}, s.commands+" cmds"), h("span",{title:"files changed"}, s.edits+" files"), h("span",{title:"tokens in this period"}, short(s.tokens))));
 }
 
 function sessions(rows){
@@ -556,7 +571,7 @@ function sessions(rows){
       else items.push(s);
     }
     const tok = list.reduce((a,s)=>a+s.tokens,0);
-    out.push(h("div",{class:"day",id:"day-"+day}, h("h3",{}, h("span",{},dayName(day)), h("span",{}, `${list.length} sessions · ${short(tok)} tokens`)),
+    out.push(h("div",{class:"day",id:"day-"+day}, h("h3",{}, h("span",{},dayName(day)), h("span",{}, `${list[0].earlier ? "started earlier, used in this period · " : ""}${list.length} session${list.length===1?"":"s"} · ${short(tok)} tokens`)),
       items.map(it => {
         count++;
         if (!it.runs) return srow(it);

@@ -87,7 +87,7 @@ class Store:
             s = reader.read_session(path, window)
             self.reads += 1
             changed = True
-            keep = not s.empty() or (reader is codex and any("older" in n for n in s.notes))
+            keep = not s.empty() or s.tokens.total or (reader is codex and any("older" in n for n in s.notes))
             e = archive.keep(self.archive_root, self.stored, dashboard.entry(s, self.rules, self.verdicts)) if keep else None
             logs[path] = (sig, e)
         self.logs = logs
