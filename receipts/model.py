@@ -18,7 +18,7 @@ class Prompt:
     at: str
     text: str
     ref: Ref
-    kind: str = "typed"  # typed | slash | shell
+    kind: str = "typed"  # typed | slash | shell | agent (another session wrote it)
 
 
 @dataclass
@@ -81,6 +81,7 @@ class Session:
     denials: list[Denial] = field(default_factory=list)
     tokens: Tokens = field(default_factory=Tokens)
     subagents: int = 0
+    continued: bool = False  # starts from the summary of an earlier chat
     notes: list[str] = field(default_factory=list)  # what the reader could not read
 
     @property

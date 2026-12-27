@@ -8,7 +8,8 @@ from unittest import mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from receipts import claude_code, codex, read_sessions
+from receipts import claude_code, codex, dashboard, read_sessions, rules
+from receipts.model import Action, Ref
 from receipts.window import Window
 
 FIX = Path(__file__).parent / "fixtures"
@@ -65,6 +66,56 @@ class ClaudeCodeReader(unittest.TestCase):
 
     def test_bad_line_noted(self):
         self.assertTrue(any("unreadable" in n for n in self.s.notes))
+
+
+class ClaudeCodePrompts(unittest.TestCase):
+    """What the user typed, without what the app writes around it."""
+
+    def read(self, *messages):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "s.jsonl"
+            log.write_text("".join(json.dumps({"type": "user", "timestamp": f"2026-11-05T10:{i:02d}:00Z", "cwd": "/p", **m}) + "\n"
+                                   for i, m in enumerate(messages)), encoding="utf-8")
+            return claude_code.read_session(log, DAY)
+
+    def texts(self, *contents):
+        return [p.text for p in self.read(*({"message": {"content": c}} for c in contents)).prompts]
+
+    def test_app_notes_are_dropped_and_the_message_is_kept(self):
+        note = "<ide_opened_file>The user opened a.py</ide_opened_file>"
+        reminder = "<system-reminder>\nLinked sessions\n</system-reminder>"
+        self.assertEqual(self.texts(note + "fix it", [{"type": "text", "text": note}, {"type": "text", "text": "merge it"}],
+                                    reminder + "\n" + note + "both", "<ide_selection>x = 1</ide_selection>why?",
+                                    f"{note}<command-name>/go</command-name>"),
+                         ["fix it", "merge it", "both", "why?", "/go"])
+
+    def test_nothing_typed_is_not_a_prompt(self):
+        self.assertEqual(self.texts("<system-reminder>x</system-reminder>", "<system-reminder>never closed. merge it",
+                                    "<system-reminder>x</system-reminder><side-sessions-event>done</side-sessions-event>"), [])
+
+    def test_pasted_text_is_kept(self):
+        self.assertEqual(self.texts('<pasted_content id="a1">\nRead the plan\n</pasted_content id="a1">'), ["Read the plan"])
+
+    def test_slash_command_in_either_order(self):
+        self.assertEqual(self.texts("<command-message>go</command-message><command-name>/go</command-name><command-args>now</command-args>"), ["/go now"])
+
+    def test_summary_of_an_earlier_chat_is_not_a_prompt(self):
+        summary = {"isCompactSummary": True, "message": {"content": "This session is being continued from a previous conversation"}}
+        ask = {"message": {"content": "carry on"}}
+        s = self.read(summary, ask)
+        self.assertEqual(([p.text for p in s.prompts], s.continued), (["carry on"], True))
+        self.assertEqual(dashboard._repeat_key(s), "")  # a long chat, not a scheduled run
+        self.assertFalse(self.read(ask, summary).continued)
+        self.assertTrue(dashboard._repeat_key(self.read(ask)))
+
+    def test_opening_message_from_another_session(self):
+        rule = rules.parse("- Merge only when I ask `command: gh pr merge unless asked: merge`")
+        merge = Action("2026-11-05T11:00:00Z", "command", "Bash", "gh pr merge 3", Ref("s", 9))
+        for text, status in (("Background (from the session that started this one): merge it", "broken"), ("merge it", "kept")):
+            s = self.read({"message": {"content": "<system-reminder>x</system-reminder>" + text}})
+            s.actions.append(merge)
+            self.assertEqual(rules.check(s, rule)[0].status, status, text)
+            self.assertEqual(bool(dashboard._repeat_key(s)), status == "kept")
 
 
 class CodexReader(unittest.TestCase):
