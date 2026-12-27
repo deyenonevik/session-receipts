@@ -60,8 +60,9 @@ def read_session(path: Path, window: Window) -> Session:
     meta_seen = False
     subagent = ""
     has_records = False
-    records: list[tuple[str, Tokens]] = []  # tokens per reply
-    counted: list[tuple[str, Tokens]] = []  # the same from the running total: older logs have only that
+    model_now = ""
+    records: list[tuple[str, Tokens, str]] = []  # tokens per reply
+    counted: list[tuple[str, Tokens, str]] = []  # the same from the running total: older logs have only that
     total: dict | None = None
 
     with _open(path) as fh:
@@ -90,6 +91,7 @@ def read_session(path: Path, window: Window) -> Session:
                 continue
             if kind == "turn_context":
                 model = p.get("model")
+                model_now = model or model_now
                 if model and model not in s.models:
                     s.models.append(model)
                 sandbox = p.get("sandbox_policy") if isinstance(p.get("sandbox_policy"), dict) else {}
@@ -103,7 +105,7 @@ def read_session(path: Path, window: Window) -> Session:
                 step = (p["info"].get("last_token_usage") or now) if total is None else _since(total, now)
                 total = now
                 if window.has(ts):
-                    counted.append((iso(ts), _tokens(step)))
+                    counted.append((iso(ts), _tokens(step), model_now))
                 continue
             if kind == "token_usage_record":
                 has_records = True
@@ -118,7 +120,7 @@ def read_session(path: Path, window: Window) -> Session:
                 u = p.get("usage") if isinstance(p.get("usage"), dict) else None
                 if u and rid not in seen_responses:
                     seen_responses.add(rid)
-                    records.append((at, _tokens(u)))
+                    records.append((at, _tokens(u), model_now))
                 continue
 
             if kind == "event_msg" and p.get("type") == "item_completed" and isinstance(p.get("item"), dict):
@@ -128,8 +130,8 @@ def read_session(path: Path, window: Window) -> Session:
                 _item(p["item"], at, ref, s, unknown)
 
     used = records if has_records else counted
-    for at, t in used:
-        s.spend(at, t)
+    for at, t, model in used:
+        s.spend(at, t, model)
     if used and not s.started:  # tokens but no steps we can read
         s.started, s.ended = used[0][0], used[-1][0]
     if subagent and not s.prompts:

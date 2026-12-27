@@ -196,6 +196,11 @@ details summary{cursor:pointer;color:var(--accent);font-size:12.5px;margin:4px 0
     </div>
   </div>
 
+  <div class="card">
+    <h2>Models</h2><p class="hint">Which model did the work, by share of usage in this period. A session that used two models is in both rows.</p>
+    <div style="max-height:360px;overflow:auto"><table id="models"></table></div>
+  </div>
+
   <div class="card" style="background:transparent">
     <h2 id="sessionshead" style="scroll-margin-top:70px">Sessions <span id="idchip"></span></h2>
     <div id="sessions"></div>
@@ -290,7 +295,7 @@ function render(){
   sel.value = S.app;
   // Shares are always out of everything in the period, tool and app, so a search can't turn 40% into 100%.
   const rows = filtered(), whole = filtered(true);
-  tiles(rows); recs(whole); rulesPanel(whole); chart(rows); feed(rows); projects(whole);
+  tiles(rows); recs(whole); rulesPanel(whole); chart(rows); feed(rows); projects(whole); models(whole);
   const list = S.ids ? rows.filter(s => S.ids.has(s.id)) : rows;
   // Say what limits the list below, whether a rule, a project click or the search box did it.
   const chip = (label, clear) => h("span",{class:"chip",style:"margin-right:6px"}, label, h("button",{"aria-label":"Clear", title:"Show all sessions again", onclick:()=>{ clear(); render(); }},"×"));
@@ -549,6 +554,20 @@ function projects(rows){
   $("#projects").replaceChildren(h("tr",{}, h("th",{},"Project"), h("th",{class:"n"},"Sessions"), h("th",{class:"n"},"Files"), h("th",{class:"n"},"Tokens"), h("th",{class:"n",title:"Share of usage in this period, weighted by token kind"},"Share")),
     ...list.map(p => h("tr",{class:"click"+(S.q===p.name?" picked":""), title:"Show only this project's sessions", onclick:()=>{ S.q=p.name; $("#q").value=p.name; render(); $("#sessionshead").scrollIntoView({behavior:"smooth"}); }},
       h("td",{class:"mono"},p.name), h("td",{class:"n"},fmt(p.n)), h("td",{class:"n"},fmt(p.edits)), h("td",{class:"n"},short(p.tokens)), h("td",{class:"n"},pct(p.w/totalW)))));
+}
+
+function models(rows){
+  const m = new Map();
+  for (const s of rows) for (const [, tokens, w, name] of useOf(s)){
+    // Older archived receipts don't split tokens by model.
+    const k = name || (s.models && s.models.length === 1 ? s.models[0] : "Unknown");
+    const x = m.get(k) || {name:k, ids:new Set(), tokens:0, w:0};
+    x.ids.add(s.id); x.tokens += tokens; x.w += w; m.set(k, x);
+  }
+  const list = [...m.values()].filter(x => x.tokens).sort((a,b)=>b.w-a.w), totalW = Math.max(1, list.reduce((a,x)=>a+x.w,0));
+  $("#models").replaceChildren(h("tr",{}, h("th",{},"Model"), h("th",{class:"n"},"Sessions"), h("th",{class:"n"},"Tokens"), h("th",{class:"n",title:"Share of usage in this period, weighted by token kind"},"Share")),
+    ...list.map(x => { const ids = [...x.ids]; return h("tr",{class:"click"+(listed(ids, x.name)?" picked":""), title:"Show only the sessions that used this model", onclick:()=>showSessions(ids, x.name)},
+      h("td",{class:"mono"},x.name), h("td",{class:"n"},fmt(ids.length)), h("td",{class:"n"},short(x.tokens)), h("td",{class:"n"},pct(x.w/totalW))); }));
 }
 
 function srow(s){

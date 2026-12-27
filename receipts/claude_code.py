@@ -51,7 +51,7 @@ def find_logs(window: Window, root: Path = DEFAULT_ROOT) -> list[Path]:
 
 def read_session(path: Path, window: Window) -> Session:
     s = Session(tool="claude-code", id=path.stem, cwd="", log=str(path))
-    usage: dict[str, tuple[str, Tokens]] = {}
+    usage: dict[str, tuple[str, Tokens, str]] = {}
     _read_file(path, window, s, usage, by_subagent=False)
 
     sub_dir = path.with_suffix("") / "subagents"
@@ -62,14 +62,14 @@ def read_session(path: Path, window: Window) -> Session:
             if len(s.actions) > before:
                 s.subagents += 1
 
-    for at, t in usage.values():
-        s.spend(at, t)
+    for at, t, model in usage.values():
+        s.spend(at, t, model)
     s.actions.sort(key=lambda a: a.at)
     s.denials.sort(key=lambda d: d.at)
     return s
 
 
-def _read_file(path: Path, window: Window, s: Session, usage: dict[str, tuple[str, Tokens]], by_subagent: bool) -> None:
+def _read_file(path: Path, window: Window, s: Session, usage: dict[str, tuple[str, Tokens, str]], by_subagent: bool) -> None:
     pending: dict[str, Action] = {}
     bad_lines = 0
     with open(path, encoding="utf-8", errors="replace") as fh:
@@ -123,7 +123,7 @@ def _assistant(msg, at, ref, s, usage, pending, by_subagent):
             cache_read=u.get("cache_read_input_tokens") or 0,
             cache_write=u.get("cache_creation_input_tokens") or 0,
             output=u.get("output_tokens") or 0,
-        ))
+        ), model if model and not model.startswith("<") else "")
     for block in msg.get("content") or []:
         if isinstance(block, dict) and block.get("type") == "tool_use":
             a = _action(block.get("name") or "?", block.get("input") or {}, at, ref)

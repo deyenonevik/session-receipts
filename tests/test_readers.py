@@ -88,6 +88,12 @@ class ClaudeCodePrompts(unittest.TestCase):
         self.assertEqual((s.tokens.total, [t.total for t in s.hours.values()]), (12, [5, 7]))
         self.assertEqual([u[1] for u in dashboard.entry(s)["summary"]["use"]], [5, 7])
 
+    def test_tokens_are_split_by_model(self):
+        reply = lambda i, model, n: {"type": "assistant", "timestamp": "2026-11-05T11:00:00Z",
+                                     "message": {"id": i, "model": model, "content": [], "usage": {"output_tokens": n}}}
+        s = self.read({"message": {"content": "hi"}}, reply("m1", "opus", 5), reply("m2", "haiku", 7), reply("m3", "opus", 1), reply("m4", "<synthetic>", 0))
+        self.assertEqual({u[3]: u[1] for u in dashboard.entry(s)["summary"]["use"]}, {"opus": 6, "haiku": 7, "": 0})
+
     def test_app_is_read_and_shown_as_logged(self):
         ask = {"message": {"content": "hi"}}
         for app in ("claude-vscode", "something-new"):
@@ -217,6 +223,11 @@ class CodexTokens(unittest.TestCase):
     def test_only_the_window_is_counted(self):
         [s] = self.read(self.count("2026-11-04T10:00:00Z", 100, 100), self.count("2026-11-05T10:00:00Z", 150, 50))
         self.assertEqual(s.tokens.total, 50)
+
+    def test_each_reply_counts_for_the_model_in_use(self):
+        turn = lambda m: {"timestamp": "2026-11-05T10:00:00Z", "type": "turn_context", "payload": {"model": m}}
+        [s] = self.read(turn("a"), self.count("2026-11-05T10:01:00Z", 10, 10), turn("b"), self.count("2026-11-05T10:02:00Z", 40, 30))
+        self.assertEqual([(k.split(" ")[1], t.total) for k, t in s.hours.items()], [("a", 10), ("b", 30)])
 
     def test_usage_records_win(self):
         record = {"timestamp": "2026-11-05T10:00:00Z", "type": "token_usage_record", "payload": {"response_id": "r", "usage": {"input_tokens": 7}}}

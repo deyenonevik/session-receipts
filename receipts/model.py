@@ -83,16 +83,16 @@ class Session:
     actions: list[Action] = field(default_factory=list)
     denials: list[Denial] = field(default_factory=list)
     tokens: Tokens = field(default_factory=Tokens)
-    hours: dict[str, Tokens] = field(default_factory=dict)  # the same tokens by local hour: "2026-12-27T14"
+    hours: dict[str, Tokens] = field(default_factory=dict)  # the same tokens by local hour and model: "2026-12-27T14 gpt-5"
     subagents: int = 0
     helper: bool = False  # a subagent's own log, with nothing the user typed
     continued: bool = False  # starts from the summary of an earlier chat
     notes: list[str] = field(default_factory=list)  # what the reader could not read
 
-    def spend(self, at: str, t: Tokens) -> None:
+    def spend(self, at: str, t: Tokens, model: str = "") -> None:
         """Count one reply's tokens, in the hour it happened."""
         self.tokens.add(t)
-        self.hours.setdefault(parse_ts(at).astimezone().strftime("%Y-%m-%dT%H"), Tokens()).add(t)
+        self.hours.setdefault(parse_ts(at).astimezone().strftime("%Y-%m-%dT%H ") + model, Tokens()).add(t)
 
     @property
     def files_changed(self) -> list[str]:

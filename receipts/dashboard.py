@@ -149,7 +149,7 @@ def _summary(s: Session, rs, repeat: str) -> dict:
         "subagents": s.subagents,
         "tokens": s.tokens.total,
         "w": round(weighted(s.tokens)),
-        "use": [[h, t.total, round(weighted(t))] for h, t in sorted(s.hours.items())],
+        "use": [_use(k, t) for k, t in sorted(s.hours.items())],
         "fails": [_sig(a.detail) for a in s.commands if not a.ok][:8],
         "blockedWhat": [_sig(d.what) for d in s.denials][:8],
         "risk": {lvl: n for lvl, n in Counter(r.level for r in rs).items()},
@@ -190,6 +190,11 @@ def _detail(s: Session, rs) -> dict:
         "risks": [{"at": r.at, "level": r.level, "label": r.label, "detail": clip(r.detail, DETAIL_CHARS), "why": r.why, "ref": ref(r.ref)} for r in rs],
         "denials": [{"at": d.at, "source": d.source, "what": clip(d.what, DETAIL_CHARS), "reason": clip(d.reason, DETAIL_CHARS), "ref": ref(d.ref)} for d in s.denials],
     }
+
+
+def _use(key: str, t: Tokens) -> list:
+    hour, model = key.split(" ", 1)
+    return [hour, t.total, round(weighted(t)), model]
 
 
 def weighted(t: Tokens) -> float:
