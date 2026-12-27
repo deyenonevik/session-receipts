@@ -201,7 +201,7 @@ def _sig(cmd: str) -> str:
 
 
 def _repeat_key(s: Session) -> str:
-    if not s.prompts:
+    if not s.prompts or s.continued or s.prompts[0].kind == "agent":
         return ""
     # Scheduled prompts differ only in dates and times, so digits are ignored.
     norm = re.sub(r"\d+", "#", s.prompts[0].text[:200])

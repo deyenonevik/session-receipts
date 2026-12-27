@@ -205,8 +205,9 @@ def _check(s: Session, r: Rule) -> Result:
 
     if r.asked:
         for h in hits:
+            # Only the user can allow it, not a session that started this one.
             # The latest prompt that mentions it decides: "merge it" allows, "don't merge yet" takes it back.
-            last = next((p for p in reversed(s.prompts) if p.at <= h.at and r.asked.search(p.text)), None)
+            last = next((p for p in reversed(s.prompts) if p.kind != "agent" and p.at <= h.at and r.asked.search(p.text)), None)
             h.allowed_by = last if last and _asks(r.asked, last.text) else None
 
     live = [h for h in hits if not h.allowed_by]

@@ -31,6 +31,12 @@ DENIAL_PATTERNS = [
     (re.compile(r"^(<tool_use_error>)?\s*Blocked:|permission (denied|to use)|not allowed|access denied", re.I), "permission"),
 ]
 
+# Notes the app puts around what the user typed: the open file, the selection, a reminder. Dropped.
+APP_NOTES = re.compile(r"<(ide_opened_file|ide_selection|system-reminder)\b[^>]*>.*?</\1>", re.S)
+# Pasted text is part of the message; only its markers go.
+PASTE_MARKS = re.compile(r"</?pasted_content\b[^>]*>")
+# The opening message of a session that another session started.
+FROM_A_SESSION = "Background (from the session that started this one)"
 SKIP_PROMPT_PREFIXES = ("<local-command", "<system-reminder", "<task-notification", "<bash-stdout", "<bash-stderr", "Caveat:")
 
 
@@ -147,22 +153,26 @@ def _user(d, msg, at, ref, s, pending, by_subagent):
 
     if by_subagent or d.get("isMeta"):
         return
+    if d.get("isCompactSummary"):
+        # Written by the app when a long chat runs out of context, not by the user.
+        s.continued = s.continued or not s.prompts
+        return
     text = content if isinstance(content, str) else " ".join(
         b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text"
     )
-    text = text.strip()
+    text = PASTE_MARKS.sub("", APP_NOTES.sub("", text)).strip()
     if not text and any(isinstance(b, dict) and b.get("type") == "image" for b in blocks):
         text = "(image)"
     if not text or text.startswith(SKIP_PROMPT_PREFIXES):
         return
-    if text.startswith("<command-name>"):
+    if text.startswith(("<command-name>", "<command-message>")):
         name = _tag(text, "command-name")
         args = _tag(text, "command-args")
         s.prompts.append(Prompt(at=at, text=f"{name} {args}".strip(), ref=ref, kind="slash"))
     elif text.startswith("<bash-input>"):
         s.prompts.append(Prompt(at=at, text="! " + _tag(text, "bash-input"), ref=ref, kind="shell"))
     elif not text.startswith("<"):
-        s.prompts.append(Prompt(at=at, text=text, ref=ref))
+        s.prompts.append(Prompt(at=at, text=text, ref=ref, kind="agent" if text.startswith(FROM_A_SESSION) else "typed"))
 
 
 def _action(name: str, inp: dict, at: str, ref: Ref) -> Action:
